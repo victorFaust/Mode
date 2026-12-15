@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
-import { ok, type Channel, type RoomRef, type User } from "../api/client";
+import { ok, type Channel, type Conversation, type RoomRef, type User } from "../api/client";
 import { useController, useMode } from "../app/context";
 import { Button, Dialog, DialogActions, TextField, ui } from "./ui";
 import { PeoplePicker } from "./PeoplePicker";
@@ -120,6 +120,54 @@ export function NewChatDialog({ open, onOpenChange }: { open: boolean; onOpenCha
         <DialogActions>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button variant="primary" type="submit" disabled={busy || people.length === 0}>Start chat</Button>
+        </DialogActions>
+      </Form>
+    </Dialog>
+  );
+}
+
+/** Adds people to a group chat. In a direct chat it starts a new group with the other person and the new people. */
+export function AddPeopleDialog({ conversation, open, onOpenChange }: {
+  conversation: Conversation; open: boolean; onOpenChange: (open: boolean) => void;
+}) {
+  const controller = useController();
+  const meId = useMode((s) => s.me?.id);
+  const [people, setPeople] = useState<User[]>([]);
+  const direct = conversation.type === "Direct";
+  const other = conversation.members.find((m) => m.id !== meId);
+  const { busy, error, submit } = useSubmit(() => controller.addPeople(conversation, people.map((p) => p.id)), () => onOpenChange(false));
+  useEffect(() => { if (open) setPeople([]); }, [open]);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title="Add people"
+      description={direct ? `This starts a new group chat with ${other?.displayName ?? "them"}. This chat stays as it is.` : "They'll see the chat history."}>
+      <Form onSubmit={submit}>
+        <PeoplePicker selected={people} onChange={setPeople} exclude={conversation.members.map((m) => m.id)} />
+        {error && <p role="alert" className={ui.error}>{error}</p>}
+        <DialogActions>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button variant="primary" type="submit" disabled={busy || people.length === 0}>{direct ? "Start group" : "Add"}</Button>
+        </DialogActions>
+      </Form>
+    </Dialog>
+  );
+}
+
+export function RenameChatDialog({ conversation, open, onOpenChange }: {
+  conversation: Conversation; open: boolean; onOpenChange: (open: boolean) => void;
+}) {
+  const controller = useController();
+  const [name, setName] = useState(conversation.name ?? "");
+  const { busy, error, submit } = useSubmit(() => controller.renameConversation(conversation.id, name.trim() || null), () => onOpenChange(false));
+  useEffect(() => { if (open) setName(conversation.name ?? ""); }, [open, conversation.name]);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title="Rename group chat" description="Everyone in the chat sees the new name.">
+      <Form onSubmit={submit}>
+        <TextField label="Group name" value={name} onChange={setName} maxLength={100} autoFocus hint="Leave empty to show people's names" error={error} />
+        <DialogActions>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button variant="primary" type="submit" disabled={busy || (name.trim() || null) === conversation.name}>Save</Button>
         </DialogActions>
       </Form>
     </Dialog>

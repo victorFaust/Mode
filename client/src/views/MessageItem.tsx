@@ -7,7 +7,8 @@ import { ForwardDialog, HistoryDialog } from "../components/MessageDialogs";
 import { Avatar, Button, Dialog, DialogActions, IconButton, Menu, MenuItem, MenuSeparator } from "../components/ui";
 import { MAX_MESSAGE_LENGTH, RichEditor, type RichEditorHandle } from "../editor/RichEditor";
 import { formatFull, formatListTime, formatTime } from "../lib/format";
-import { toEditableText } from "../lib/mentions";
+import { previewText, toEditableText } from "../lib/mentions";
+import { isSystemMessage } from "../store/controller";
 import type { LocalMessage } from "../store/store";
 import { AttachmentCard } from "./AttachmentCard";
 import { MessageBody } from "./MessageBody";
@@ -24,7 +25,20 @@ export interface MessageItemProps {
   highlighted?: boolean;
 }
 
-export const MessageItem = memo(function MessageItem({ message, grouped, canManage, canPost, inThread, highlighted }: MessageItemProps) {
+export const MessageItem = memo(function MessageItem(props: MessageItemProps) {
+  if (isSystemMessage(props.message)) {
+    const { message } = props;
+    return (
+      <article className={styles.systemEvent} data-roving tabIndex={-1} aria-label={`${previewText(message.bodyMarkdown, {})}, ${formatFull(message.createdAt)}`}>
+        <MessageBody markdown={message.bodyMarkdown} />
+        <time dateTime={message.createdAt} title={formatFull(message.createdAt)}>{formatTime(message.createdAt)}</time>
+      </article>
+    );
+  }
+  return <UserMessage {...props} />;
+});
+
+const UserMessage = memo(function UserMessage({ message, grouped, canManage, canPost, inThread, highlighted }: MessageItemProps) {
   const controller = useController();
   const meId = useMode((s) => s.me?.id);
   const status = useMode((s) => s.presence[message.author.id]?.status);

@@ -124,7 +124,7 @@ export function SearchView({ query, initialScope = "All", embedded = false }: { 
                     {hit.snippet && <span><Highlighted value={hit.snippet} /></span>}
                     <AttachmentCard attachment={{
                       fileId: hit.fileId, name: hit.name, sizeBytes: hit.sizeBytes, contentType: hit.contentType,
-                      scanStatus: "Clean", previewStatus: "NotSupported",
+                      scanStatus: "Clean", previewStatus: "NotSupported", hasPreview: false,
                     }} />
                   </div>
                 ))}

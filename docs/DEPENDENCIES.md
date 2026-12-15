@@ -12,6 +12,7 @@ All dependencies are open source and free for internal use. Licences were taken 
 | Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore | 10.0.14 | MIT | readiness check |
 | Microsoft.Data.SqlClient | 7.1.1 | MIT | host user directory |
 | System.Security.Cryptography.Pkcs (transitive pin) | 10.0.14 | MIT | overrides vulnerable 9.0.18 from SqlClient |
+| Microsoft.Bcl.Cryptography (transitive pin) | 10.0.16 | MIT | overrides vulnerable 10.0.2 (GHSA-jhxf-6qff-p2jg) from Microsoft.IdentityModel.Tokens and SqlClient |
 | Microsoft.IdentityModel.JsonWebTokens | 8.23.0 | MIT | mock issuer |
 | Microsoft.AspNetCore.Authentication.JwtBearer | 10.0.14 | MIT | host token validation |
 | Markdig | 1.5.1 | BSD-2-Clause | parsing message Markdown for sanitizing and mentions |
@@ -25,7 +26,7 @@ All dependencies are open source and free for internal use. Licences were taken 
 | Microsoft.NET.Test.Sdk, Microsoft.AspNetCore.Mvc.Testing | 18.11.0, 10.0.14 | MIT | tests |
 | dotnet-ef (local tool) | 10.0.14 | MIT | migrations |
 
-`dotnet list package --vulnerable --include-transitive` reported no vulnerable packages on 2026-11-01.
+`dotnet list package --vulnerable --include-transitive` reported no vulnerable packages on 2026-12-15, after the Microsoft.Bcl.Cryptography pin.
 
 ## Python file processor ([requirements.txt](../services/file-processor/requirements.txt))
 

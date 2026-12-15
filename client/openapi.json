@@ -6947,6 +6947,7 @@
         "required": [
           "contentType",
           "fileId",
+          "hasPreview",
           "name",
           "previewStatus",
           "scanStatus",
@@ -6978,6 +6979,9 @@
           },
           "previewStatus": {
             "$ref": "#/components/schemas/PreviewStatus"
+          },
+          "hasPreview": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -7176,6 +7180,7 @@
       "ConversationDto": {
         "required": [
           "createdAt",
+          "createdByUserId",
           "id",
           "isHidden",
           "isPinned",
@@ -7215,6 +7220,9 @@
           },
           "isHidden": {
             "type": "boolean"
+          },
+          "createdByUserId": {
+            "type": "string"
           }
         },
         "additionalProperties": false

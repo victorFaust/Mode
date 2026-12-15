@@ -1,8 +1,9 @@
-import { ArrowLeft, Bell, BellOff, ChevronDown, FileText, Hash, Lock, PanelLeftOpen, Pin, PinOff, Users } from "lucide-react";
+import { ArrowLeft, Bell, BellOff, ChevronDown, FileText, Hash, Lock, PanelLeftOpen, Pencil, Pin, PinOff, Users } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { ok, roomKey, type RoomRef, type User } from "../api/client";
 import { useController, useMode } from "../app/context";
+import { RenameChatDialog } from "../components/RoomDialogs";
 import { IconButton } from "../components/ui";
 import { previewText } from "../lib/mentions";
 import { displayName } from "../store/controller";
@@ -122,6 +123,8 @@ export function RoomPane({ room }: { room: RoomRef }) {
     .map(([id]) => users[id]?.displayName ?? "Someone");
   const directStatus = useMode((s) => (info.direct ? s.presence[info.direct.id] : undefined));
   const composerRef = useRef<ComposerHandle>(null);
+  const conversation = useMode((s) => (room.type === "Conversation" ? s.conversations.find((c) => c.id === room.id) : undefined));
+  const [renaming, setRenaming] = useState(false);
 
   const subtitle = info.direct && directStatus?.message ? directStatus.message : info.subtitle;
   const typingText = typingNames.length === 0 ? "" : typingNames.length === 1 ? `${typingNames[0]} is typing…`
@@ -146,6 +149,9 @@ export function RoomPane({ room }: { room: RoomRef }) {
           {subtitle && <span className={styles.paneSubtitle}>{subtitle}{info.description ? ` · ${info.description}` : ""}</span>}
         </div>
         <div className={styles.paneActions}>
+          {conversation?.type === "Group" && (
+            <IconButton label="Rename group" onClick={() => setRenaming(true)}><Pencil size={18} aria-hidden /></IconButton>
+          )}
           <IconButton label={muted ? "Unmute" : "Mute"} aria-pressed={muted}
             onClick={() => void controller.setMuted(room, !muted).catch((e: Error) => controller.toastError(e.message))}>
             {muted ? <BellOff size={18} aria-hidden /> : <Bell size={18} aria-hidden />}
@@ -160,6 +166,7 @@ export function RoomPane({ room }: { room: RoomRef }) {
       </header>
 
       <PinnedBar room={room} canPost={info.canPost} />
+      {conversation?.type === "Group" && <RenameChatDialog conversation={conversation} open={renaming} onOpenChange={setRenaming} />}
 
       <MessageList room={room} title={info.name} canPost={info.canPost} canManage={info.canManage} />
 

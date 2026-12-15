@@ -16,7 +16,8 @@ public sealed record FileDto(
     DateTimeOffset CreatedAt, DateTimeOffset? DeletedAt);
 
 public sealed record AttachmentDto(
-    Guid FileId, string Name, int VersionNo, long SizeBytes, string ContentType, ScanStatus ScanStatus, PreviewStatus PreviewStatus);
+    Guid FileId, string Name, int VersionNo, long SizeBytes, string ContentType, ScanStatus ScanStatus, PreviewStatus PreviewStatus,
+    bool HasPreview = false);
 
 public sealed record StartUploadRequest(RoomRef? Room, string? Name, long? Size);
 
@@ -62,14 +63,14 @@ public sealed class FileQueries(ModeDbContext db, IUserDirectory directory)
                 from a in db.MessageAttachments
                 where messageIds.Contains(a.MessageId) && a.FileAsset!.DeletedAt == null
                 join v in db.FileVersions on new { a.FileAssetId, a.VersionNo } equals new { v.FileAssetId, v.VersionNo }
-                select new { a.MessageId, a.FileAssetId, a.FileAsset!.Name, v.VersionNo, v.SizeBytes, v.ContentType, v.ScanStatus, v.PreviewStatus })
+                select new { a.MessageId, a.FileAssetId, a.FileAsset!.Name, v.VersionNo, v.SizeBytes, v.ContentType, v.ScanStatus, v.PreviewStatus, HasPreview = v.PreviewKey != null })
             .AsNoTracking()
             .ToListAsync(ct);
         return rows
             .GroupBy(r => r.MessageId)
             .ToDictionary(g => g.Key, g => g
                 .OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(r => new AttachmentDto(r.FileAssetId, r.Name, r.VersionNo, r.SizeBytes, r.ContentType, r.ScanStatus, r.PreviewStatus))
+                .Select(r => new AttachmentDto(r.FileAssetId, r.Name, r.VersionNo, r.SizeBytes, r.ContentType, r.ScanStatus, r.PreviewStatus, r.HasPreview))
                 .ToList());
     }
 

@@ -32,6 +32,10 @@ export function linkedMessageId(hash: string): string | null {
   return MESSAGE_HASH.exec(hash)?.[1] ?? null;
 }
 
+/** "Ada added Bola" style lines posted by the server when a group chat changes. */
+export const SYSTEM_AUTHOR_ID = "system:chat";
+export const isSystemMessage = (message: Message): boolean => message.isBot && message.author.id === SYSTEM_AUTHOR_ID;
+
 export function displayName(conversation: Conversation, meId: string | undefined): string {
   if (conversation.name) return conversation.name;
   const others = conversation.members.filter((m) => m.id !== meId);
@@ -123,6 +127,8 @@ export class ModeController {
       if (room.type === "Conversation" && this.state.conversations.some((c) => c.id === room.id && c.isHidden)) {
         this.set((s) => ({ conversations: s.conversations.map((c) => (c.id === room.id ? { ...c, isHidden: false } : c)) }));
       }
+      // Membership or name changed: refresh the chat's details for everyone in it.
+      if (room.type === "Conversation" && isSystemMessage(message)) void this.refreshConversation(room.id);
     },
     messageEdited: ({ room, sequence, message }) => {
       this.checkSequence(room, sequence);
@@ -156,7 +162,14 @@ export class ModeController {
       this.showBanner(banner);
     },
     readMarkerChanged: () => this.refreshUnreadSoon(),
-    conversationSettingsChanged: (conversation) => this.applyConversation(conversation),
+    conversationSettingsChanged: (conversation) => {
+      const isNew = !this.state.conversations.some((c) => c.id === conversation.id);
+      this.applyConversation(conversation);
+      if (isNew) {
+        this.rememberUsers(conversation.members);
+        void this.joinNew([{ type: "Conversation", id: conversation.id }]);
+      }
+    },
     presenceChanged: (presence) => this.set((s) => ({ presence: { ...s.presence, [presence.userId]: presence } })),
     roomAccessRevoked: ({ room }) => this.removeRoom(room, "You no longer have access to this conversation."),
     fileUpdated: ({ room, file }) => {
@@ -168,7 +181,7 @@ export class ModeController {
           ? {
               ...m,
               files: m.files.map((f) => f.fileId === file.id
-                ? { ...f, scanStatus: file.current.scanStatus, previewStatus: file.current.previewStatus }
+                ? { ...f, scanStatus: file.current.scanStatus, previewStatus: file.current.previewStatus, hasPreview: file.current.hasPreview }
                 : f),
             }
           : m);
@@ -570,8 +583,10 @@ export class ModeController {
       this.scheduleMarkRead(local.room);
     } catch (error) {
       const problem = error instanceof ApiError ? error.problem : undefined;
+      // Requests the server refused for a reason the sender can act on show that reason; network failures just say "Not sent".
+      const refused = error instanceof ApiError && [400, 403, 404, 409, 413, 422].includes(error.status) && problem?.code !== "dlp_warning";
       const failed: LocalMessage = {
-        ...local, pending: { state: "failed", send, error: problem?.code === "dlp_blocked" ? (error as Error).message : undefined },
+        ...local, pending: { state: "failed", send, error: refused ? (error as Error).message : undefined },
       };
       this.set((s) => applyMessage(s, failed));
       if (problem?.code === "dlp_warning") {
@@ -791,6 +806,53 @@ export class ModeController {
     const conversations = await ok(this.api.GET("/api/v1/conversations"));
     this.set({ conversations });
     this.rememberUsers(conversations.flatMap((c) => c.members));
+  }
+
+  async refreshConversation(conversationId: string): Promise<void> {
+    const conversation = await ok(this.api.GET("/api/v1/conversations/{conversationId}", { params: { path: { conversationId } } }))
+      .catch(() => null);
+    if (!conversation) return;
+    this.applyConversation(conversation);
+    this.rememberUsers(conversation.members);
+  }
+
+  async renameConversation(conversationId: string, name: string | null): Promise<void> {
+    this.applyConversation(await ok(this.api.PATCH("/api/v1/conversations/{conversationId}", {
+      params: { path: { conversationId } }, body: { name },
+    })));
+  }
+
+  /** Adds people to a group chat. A direct chat stays as it is: adding people starts a new group with them. */
+  async addPeople(conversation: Conversation, userIds: string[]): Promise<void> {
+    if (conversation.type === "Direct") {
+      const others = conversation.members.filter((m) => m.id !== this.state.me?.id).map((m) => m.id);
+      await this.startConversation([...others, ...userIds], null);
+      return;
+    }
+    for (const userId of userIds) {
+      await ok(this.api.POST("/api/v1/conversations/{conversationId}/members", {
+        params: { path: { conversationId: conversation.id } }, body: { userId },
+      }));
+    }
+    await this.refreshConversation(conversation.id);
+  }
+
+  async removeFromConversation(conversationId: string, userId: string): Promise<void> {
+    await ok(this.api.DELETE("/api/v1/conversations/{conversationId}/members/{userId}", {
+      params: { path: { conversationId, userId } },
+    }));
+    await this.refreshConversation(conversationId);
+  }
+
+  async leaveConversation(conversationId: string): Promise<void> {
+    const me = this.state.me;
+    if (!me) return;
+    await ok(this.api.DELETE("/api/v1/conversations/{conversationId}/members/{userId}", {
+      params: { path: { conversationId, userId: me.id } },
+    }));
+    const room: RoomRef = { type: "Conversation", id: conversationId };
+    if (this.isOpen(room)) this.set({ room: null, side: null });
+    this.removeRoom(room, "You left the chat.");
   }
 
   /** Pin or hide a chat in your own list. */

@@ -77,17 +77,52 @@ Console.WriteLine($"Connected: {users.Length - connectFailures}/{users.Length} i
 
 var stopAt = DateTime.UtcNow.AddMinutes(options.Minutes);
 var sent = 0;
+var uploads = 0;
+var uploadMs = new ConcurrentBag<double>();
+
+// Start, PUT the bytes, complete: the same three steps the web client uses.
+async Task<string?> UploadAsync(int user, Guid chat, string name, string content)
+{
+    var bytes = System.Text.Encoding.UTF8.GetBytes(content);
+    using var start = await http.SendAsync(Request(HttpMethod.Post, "/api/v1/files/uploads", user,
+        new { room = new { type = "Conversation", id = chat }, name, size = bytes.Length }));
+    if (!start.IsSuccessStatusCode) return null;
+    var started = await start.Content.ReadFromJsonAsync<JsonElement>();
+    var put = Request(HttpMethod.Put, started.GetProperty("uploadUrl").GetString()!, user);
+    put.Content = new ByteArrayContent(bytes);
+    using var putResponse = await http.SendAsync(put);
+    if (!putResponse.IsSuccessStatusCode) return null;
+    using var complete = await http.SendAsync(Request(HttpMethod.Post, $"/api/v1/files/uploads/{started.GetProperty("uploadId").GetString()}/complete", user));
+    return complete.IsSuccessStatusCode ? (await complete.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString() : null;
+}
 await Task.WhenAll(Enumerable.Range(0, users.Length).Where(i => connections[i] is not null).Select(async i =>
 {
     var random = new Random(i);
     await Task.Delay(random.Next(options.IntervalSeconds * 1000));
+    var count = 0;
     while (DateTime.UtcNow < stopAt)
     {
         var watch = Stopwatch.StartNew();
         try
         {
+            string[] fileIds = [];
+            if (options.UploadEvery > 0 && ++count % options.UploadEvery == 0)
+            {
+                var uploadWatch = Stopwatch.StartNew();
+                var fileId = await UploadAsync(i, groupOf[i], $"load-{i}-{count}.txt", $"Load test document {i}/{count}\n" + new string('x', 20_000));
+                if (fileId is null)
+                {
+                    statuses.AddOrUpdate(-1, 1, (_, n) => n + 1);
+                    await Task.Delay(TimeSpan.FromSeconds(options.IntervalSeconds));
+                    continue;
+                }
+                uploadMs.Add(uploadWatch.Elapsed.TotalMilliseconds);
+                Interlocked.Increment(ref uploads);
+                fileIds = [fileId];
+                watch.Restart();
+            }
             using var response = await http.SendAsync(Request(HttpMethod.Post, $"/api/v1/conversations/{groupOf[i]}/messages", i,
-                new { id = Guid.NewGuid(), bodyMarkdown = $"lt:{DateTime.UtcNow.Ticks}" }));
+                new { id = Guid.NewGuid(), bodyMarkdown = $"lt:{DateTime.UtcNow.Ticks}", fileIds }));
             sendMs.Add(watch.Elapsed.TotalMilliseconds);
             statuses.AddOrUpdate((int)response.StatusCode, 1, (_, n) => n + 1);
             if (response.IsSuccessStatusCode) Interlocked.Increment(ref sent);
@@ -109,6 +144,8 @@ Console.WriteLine();
 Console.WriteLine($"Still connected at end: {connected}/{users.Length}");
 Console.WriteLine($"Messages sent (2xx): {sent}; status codes: {string.Join(", ", statuses.OrderBy(s => s.Key).Select(s => $"{(s.Key == 0 ? "error" : s.Key)}={s.Value}"))}");
 Console.WriteLine($"Send latency ms   p50={Percentile(sendMs, 50):F0} p95={Percentile(sendMs, 95):F0} p99={Percentile(sendMs, 99):F0} max={sendMs.DefaultIfEmpty().Max():F0}");
+if (options.UploadEvery > 0)
+    Console.WriteLine($"Uploads: {uploads} (failed: {statuses.GetValueOrDefault(-1)}); upload ms p50={Percentile(uploadMs, 50):F0} p95={Percentile(uploadMs, 95):F0} p99={Percentile(uploadMs, 99):F0}");
 Console.WriteLine($"Delivery latency  p50={Percentile(deliveryMs, 50):F0} p95={Percentile(deliveryMs, 95):F0} p99={Percentile(deliveryMs, 99):F0} max={deliveryMs.DefaultIfEmpty().Max():F0}");
 Console.WriteLine($"Deliveries: {deliveryMs.Count} of about {expected} expected ({(expected == 0 ? 0 : 100.0 * deliveryMs.Count / expected):F1}%)");
 
@@ -122,7 +159,7 @@ static double Percentile(IEnumerable<double> values, int p)
     return sorted.Length == 0 ? 0 : sorted[Math.Min(sorted.Length - 1, (int)Math.Ceiling(p / 100.0 * sorted.Length) - 1)];
 }
 
-internal sealed record Options(string Api, string Issuer, int Users, int GroupSize, int IntervalSeconds, double Minutes)
+internal sealed record Options(string Api, string Issuer, int Users, int GroupSize, int IntervalSeconds, double Minutes, int UploadEvery)
 {
     public static Options Parse(string[] args)
     {
@@ -134,6 +171,7 @@ internal sealed record Options(string Api, string Issuer, int Users, int GroupSi
         return new Options(
             Get("api", "http://localhost:5080"), Get("issuer", "http://localhost:5100"),
             int.Parse(Get("users", "200")), int.Parse(Get("group", "10")),
-            int.Parse(Get("interval", "10")), double.Parse(Get("minutes", "2"), System.Globalization.CultureInfo.InvariantCulture));
+            int.Parse(Get("interval", "10")), double.Parse(Get("minutes", "2"), System.Globalization.CultureInfo.InvariantCulture),
+            int.Parse(Get("upload-every", "5")));
     }
 }

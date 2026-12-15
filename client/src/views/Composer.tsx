@@ -9,6 +9,9 @@ import { loadDraft, saveDraft } from "../lib/drafts";
 import { formatBytes } from "../lib/format";
 import styles from "./views.module.css";
 
+/** Matches the server's Files:MaxAttachmentsPerMessage default. */
+const MAX_ATTACHMENTS = 10;
+
 interface Upload {
   key: string;
   name: string;
@@ -43,12 +46,21 @@ export const Composer = forwardRef<ComposerHandle, {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const draftTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
+  const uploadsRef = useRef(uploads);
+  uploadsRef.current = uploads;
+
   const addFiles = useCallback((files: File[]) => {
-    for (const file of files) {
-      const upload: Upload = {
-        key: crypto.randomUUID(), name: file.name, size: file.size, progress: 0, fileId: null, error: null, abort: new AbortController(),
-      };
-      setUploads((u) => [...u, upload]);
+    const free = MAX_ATTACHMENTS - uploadsRef.current.filter((u) => !u.error).length;
+    const accepted = files.slice(0, Math.max(0, free));
+    const refused: Upload[] = files.slice(accepted.length).map((file) => ({
+      key: crypto.randomUUID(), name: file.name, size: file.size, progress: 0, fileId: null,
+      error: `Up to ${MAX_ATTACHMENTS} files per message.`, abort: new AbortController(),
+    }));
+    const started = accepted.map((file): [Upload, File] => [{
+      key: crypto.randomUUID(), name: file.name, size: file.size, progress: 0, fileId: null, error: null, abort: new AbortController(),
+    }, file]);
+    setUploads((current) => [...current, ...started.map(([u]) => u), ...refused]);
+    for (const [upload, file] of started) {
       const patch = (p: Partial<Upload>) => setUploads((list) => list.map((x) => (x.key === upload.key ? { ...x, ...p } : x)));
       controller.uploadFile(room, file, (progress) => patch({ progress }), upload.abort.signal)
         .then((dto) => patch({ fileId: dto.id, progress: 1 }))

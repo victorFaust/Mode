@@ -56,7 +56,7 @@ export function ChatsList() {
       <div className={styles.listBody} onKeyDown={rovingKeyDown}>
         {conversations.length === 0 ? (
           <EmptyState icon={<MessageSquarePlus />} title="No chats yet" action={<Button variant="primary" onClick={() => setNewChat(true)}>Start a chat</Button>}>
-            Message one person, or a small group, outside any channel.
+            Message one person, or start a group chat with several.
           </EmptyState>
         ) : (
           <>
