@@ -46,6 +46,55 @@ public sealed class ConversationApiTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task Membership_changes_and_renames_appear_in_the_chat_and_notify_nobody()
+    {
+        var aId = api.NewUser("Ada Okafor");
+        var bId = api.NewUser("Bola *Adeyemi*");
+        var cId = api.NewUser("Chidi");
+        var dId = api.NewUser("Deborah");
+        using var a = api.ClientFor(aId);
+        using var c = api.ClientFor(cId);
+        var created = await a.PostJsonOkAsync("/api/v1/conversations", new { type = "Group", userIds = new[] { bId, cId } });
+        var id = created.GetProperty("id").GetGuid();
+        Assert.Equal(aId, created.GetProperty("createdByUserId").GetString());
+
+        await a.PostJsonOkAsync($"/api/v1/conversations/{id}/members", new { userId = dId });
+        await a.PatchAsJsonAsync($"/api/v1/conversations/{id}", new { name = "Launch" });
+        await a.PatchAsJsonAsync($"/api/v1/conversations/{id}", new { name = "Launch" });
+        await a.DeleteAsync($"/api/v1/conversations/{id}/members/{bId}");
+        await c.DeleteAsync($"/api/v1/conversations/{id}/members/{cId}");
+
+        var page = await a.GetJsonAsync($"/api/v1/conversations/{id}/messages");
+        var lines = page.GetProperty("items").EnumerateArray().Reverse().ToList();
+        Assert.Equal(
+            ["**Ada Okafor** added **Deborah**", "**Ada Okafor** named the group **Launch**",
+             "**Ada Okafor** removed **Bola \\*Adeyemi\\***", "**Chidi** left the chat"],
+            lines.Select(m => m.GetProperty("bodyMarkdown").GetString()));
+        Assert.All(lines, m =>
+        {
+            Assert.True(m.GetProperty("isBot").GetBoolean());
+            Assert.Equal("system:chat", m.GetProperty("author").GetProperty("id").GetString());
+        });
+
+        await using var db = api.CreateDbContext();
+        var ids = lines.Select(m => m.GetProperty("id").GetGuid()).ToList();
+        Assert.False(db.ActivityItems.Any(x => x.MessageId != null && ids.Contains(x.MessageId.Value)));
+    }
+
+    [Fact]
+    public async Task Adding_to_a_direct_chat_explains_how_to_make_a_group()
+    {
+        var aId = api.NewUser();
+        using var a = api.ClientFor(aId);
+        var id = (await (await StartDirectAsync(a, api.NewUser())).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var response = await a.PostAsJsonAsync($"/api/v1/conversations/{id}/members", new { userId = api.NewUser() });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains("Start a new group chat", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Group_chats_can_be_renamed_by_members_and_outsiders_see_nothing()
     {
         var aId = api.NewUser();

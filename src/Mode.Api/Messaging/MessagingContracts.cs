@@ -69,7 +69,7 @@ public sealed record ActivityDto(
 
 public sealed record ConversationDto(
     Guid Id, ConversationType Type, string? Name, IReadOnlyList<UserDto> Members, long LastSequence, DateTimeOffset CreatedAt,
-    bool IsPinned, bool IsHidden);
+    bool IsPinned, bool IsHidden, string CreatedByUserId);
 
 public sealed record ConversationSettingsRequest(bool? IsPinned, bool? IsHidden);
 

@@ -132,7 +132,7 @@ public static class ConversationEndpoints
 
     private static async Task<IResult> Rename(
         Guid conversationId, RenameConversationRequest body, CurrentUser user, ModeDbContext db, AccessPolicy policy,
-        IUserDirectory directory, CancellationToken ct)
+        IUserDirectory directory, SystemEvents events, CancellationToken ct)
     {
         var permission = await policy.ForConversationAsync(user, conversationId, ct);
         if (!permission.Has(Permission.Read)) return Problems.NotFound();
@@ -140,18 +140,22 @@ public static class ConversationEndpoints
         if (!Input.TryOptional(body.Name, "name", MaxNameLength, out var name, out var error)) return error;
 
         var conversation = await db.Conversations.Include(c => c.Members).SingleAsync(c => c.Id == conversationId, ct);
+        if (conversation.Name == name) return TypedResults.Ok((await ToDtosAsync([conversation], user, directory, ct))[0]);
         conversation.Name = name;
         await db.SaveChangesAsync(ct);
+        await events.PostAsync(conversationId, name is null
+            ? $"{SystemEvents.Name(user.DisplayName)} removed the group name"
+            : $"{SystemEvents.Name(user.DisplayName)} named the group {SystemEvents.Name(name)}", ct);
         return TypedResults.Ok((await ToDtosAsync([conversation], user, directory, ct))[0]);
     }
 
     private static async Task<IResult> AddMember(
         Guid conversationId, AddConversationMemberRequest body, CurrentUser user, ModeDbContext db, AccessPolicy policy,
-        IUserDirectory directory, TimeProvider clock, CancellationToken ct)
+        IUserDirectory directory, SystemEvents events, RealtimeNotifier notifier, TimeProvider clock, CancellationToken ct)
     {
         var permission = await policy.ForConversationAsync(user, conversationId, ct);
         if (!permission.Has(Permission.Read)) return Problems.NotFound();
-        if (!permission.Has(Permission.Manage)) return Problems.Forbidden("People can only be added to group chats.");
+        if (!permission.Has(Permission.Manage)) return Problems.Forbidden("A direct chat stays between two people. Start a new group chat to add someone.");
 
         var target = body.UserId is null ? null : await directory.GetByIdAsync(body.UserId, ct);
         if (target is null || !target.IsActive) return Problems.Invalid("userId", "No active user with this id.");
@@ -170,12 +174,16 @@ public static class ConversationEndpoints
         {
             return Problems.Conflict("Already in this chat.");
         }
+        await events.PostAsync(conversationId, $"{SystemEvents.Name(user.DisplayName)} added {SystemEvents.Name(target.DisplayName)}", ct);
+        var conversation = await db.Conversations.Include(c => c.Members).AsNoTracking().SingleAsync(c => c.Id == conversationId, ct);
+        var forTarget = new CurrentUser(target.Id, target.DisplayName, target.Email, false, false);
+        await notifier.ConversationSettingsChangedAsync(target.Id, (await ToDtosAsync([conversation], forTarget, directory, ct))[0]);
         return TypedResults.Created($"/api/v1/conversations/{conversationId}/members/{target.Id}", UserDto.From(target));
     }
 
     private static async Task<IResult> RemoveMember(
         Guid conversationId, string userId, CurrentUser user, ModeDbContext db, AccessPolicy policy, IUserDirectory directory,
-        AccessRevoker revoker, CancellationToken ct)
+        AccessRevoker revoker, SystemEvents events, CancellationToken ct)
     {
         var permission = await policy.ForConversationAsync(user, conversationId, ct);
         if (!permission.Has(Permission.Read)) return Problems.NotFound();
@@ -192,6 +200,14 @@ public static class ConversationEndpoints
         db.ConversationMembers.Remove(member);
         await db.SaveChangesAsync(ct);
         await revoker.ReevaluateAsync(targetId, ct);
+        if (targetId == user.Id)
+            await events.PostAsync(conversationId, $"{SystemEvents.Name(user.DisplayName)} left the chat", ct);
+        else
+        {
+            var removed = await directory.GetByIdAsync(targetId, ct);
+            await events.PostAsync(conversationId,
+                $"{SystemEvents.Name(user.DisplayName)} removed {SystemEvents.Name(removed?.DisplayName ?? "someone")}", ct);
+        }
         return TypedResults.NoContent();
     }
 
@@ -208,7 +224,7 @@ public static class ConversationEndpoints
             return new ConversationDto(
                 c.Id, c.Type, c.Name,
                 c.Members.OrderBy(m => m.AddedAt).Select(m => WorkspaceEndpoints.ToUserDto(users, m.UserId)).ToList(),
-                c.LastSequence, c.CreatedAt, me?.IsPinned ?? false, me?.IsHidden ?? false);
+                c.LastSequence, c.CreatedAt, me?.IsPinned ?? false, me?.IsHidden ?? false, c.CreatedByUserId);
         }).ToList();
     }
 }

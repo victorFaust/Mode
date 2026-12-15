@@ -62,6 +62,7 @@ builder.Services.AddScoped<AuditSealer>();
 if (!openApiExport) builder.Services.AddHostedService<AuditSealWorker>();
 builder.Services.AddScoped<MessageStore>();
 builder.Services.AddScoped<MentionProcessor>();
+builder.Services.AddScoped<SystemEvents>();
 builder.Services.AddScoped<AccessRevoker>();
 builder.Services.AddSingleton<ConnectionRegistry>();
 builder.Services.AddSingleton<RealtimeNotifier>();

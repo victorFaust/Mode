@@ -252,3 +252,28 @@ Findings, tests, accepted risks and the go/no-go list are in [SECURITY.md](SECUR
 - **Searches time out** after `Search:TimeoutSeconds` (5) with a 503, closing risk R6.
 - **Host responsibilities are written down** in [HOST-INTEGRATION.md](HOST-INTEGRATION.md): short-lived tokens, sign-out and deactivation, roles, the read-only users login, CSP and mounting. Mode enforces the token part itself by refusing tokens issued for longer than `Auth:MaxTokenLifetimeMinutes` (60).
 - **The audit log is tamper-evident** (reduces R4). A background sealer chains entries with HMAC-SHA256 under `Audit:ChainKey`, a new required secret kept outside the database; the trigger permits only setting `Hash` once (`AuditSeal` migration). Sealing runs a minute behind so entries from transactions still in flight keep Id order; anything left unsealed later is reported by the check. A hash chain was chosen over writing to external append-only storage because it needs no new infrastructure.
+
+## D48. Chats only: group chat management, documents and formatting polish
+
+Group chats replace channels for this release. The server's channel code stays (D43) so channels can return; the client hides everything channel-only, including the admin Workspaces tab (retention is per workspace, and chats are kept forever) and channel legal holds.
+
+- **Group events are messages.** Adding, removing, leaving and renaming post a line such as "**Ada Okafor** added **Bola Adeyemi**" from the author `system:chat` (stored with `BotName = "Mode"`, no new columns). They replay, search and export like any message, notify nobody, and the client shows them as plain centred lines without message actions. Names are Markdown-escaped.
+- **Who may do what** is unchanged: any member can add people and rename; only the person who started the group can remove others; anyone can leave. `ConversationDto.CreatedByUserId` lets the client show remove buttons only to that person.
+- **A direct chat stays between two people.** "Add people" there starts a new group with the other person and the new people, as in Teams; the server's 403 says so.
+- **New members see the chat at once:** the server sends `conversationSettingsChanged` to the added person, and their client adds the chat and joins it.
+- **Documents:** at most 10 files per message is enforced in the composer too; a send the server refuses (400 to 422) shows the reason under the message instead of only "Not sent"; documents with a rendered page get a Preview button (`AttachmentDto.HasPreview`).
+- **"Annotations"** means rich-text formatting. The editor, the server's sanitizer and the renderer already agree on the set (no headings, tables or images); an end-to-end test now covers every format, including through an edit.
+
+## D49. Enter and Shift+Enter in the composer
+
+Enter sends, as in Teams, but not where the person is clearly still writing a block:
+
+| Where the cursor is | Enter | Shift+Enter |
+| --- | --- | --- |
+| A plain line | Sends | Starts a new line (a new paragraph) |
+| A list item | Adds the next item; on an empty item, ends the list | Adds a line inside the item |
+| A quote | Adds a line; on an empty last line, leaves the quote | Adds a line |
+| A code block | Adds a line | Adds a line |
+
+- **Shift+Enter in a plain line starts a new paragraph, not a line break.** Lexical's Markdown shortcuts (`- `, `1. `, `> `, `` ``` ``) and the list, quote and code-block buttons act on a whole paragraph. With a line break, nobody could put a list or quote under an intro line. The stored Markdown is the same either way (one newline), the composer shows no gap between paragraphs, and a message opened for editing already loads each line as its own paragraph.
+- **A list or quote followed by text is stored with a blank line between them.** Blocks are otherwise joined with one newline so the person's own blank lines survive, but a line straight after a list item or quote would continue it in Markdown.

@@ -67,6 +67,7 @@ describe("command bar", () => {
     const members = [{ id: "u-ada", displayName: "Ada Okafor", isActive: true }];
     const chat = (id: string, name: string) => ({
       id, type: "Group" as const, name, members, lastSequence: 0, createdAt: "2026-11-01T00:00:00Z", isPinned: false, isHidden: false,
+      createdByUserId: members[0].id,
     });
     const { store } = renderMode(<CommandBar />, { conversations: [chat("k1", "Treasury desk"), chat("k2", "Deals team")], commandBarOpen: true });
 

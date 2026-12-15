@@ -326,7 +326,7 @@ public static class MessageEndpoints
                 parent.UpdatedSequence = sequence;
                 requests.Add(Request(parent.AuthorUserId, ActivityType.Reply));
             }
-            if (room.Type == RoomType.Conversation)
+            if (room.Type == RoomType.Conversation && draft.BotName != SystemEvents.BotName)
             {
                 requests.AddRange((await db.ConversationMembers.Where(m => m.ConversationId == room.Id).Select(m => m.UserId).ToListAsync(ct))
                     .Select(member => Request(member, ActivityType.ChatMessage)));

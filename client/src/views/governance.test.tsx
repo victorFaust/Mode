@@ -60,8 +60,9 @@ describe("bots", () => {
 describe("admin", () => {
   test("the audit integrity check reports a broken chain", async () => {
     const user = userEvent.setup();
-    const { api } = renderMode(<AdminView />, { isAdmin: true });
-    api.GET.mockImplementation(((url: string) => reply(url === "/api/v1/admin/audit" ? { items: [], nextBefore: null } : [])) as never);
+    const { api } = renderMode(<AdminView />, { isAdmin: true }, (fake) =>
+      fake.GET.mockImplementation(((url: string) => reply(url === "/api/v1/admin/audit" ? { items: [], nextBefore: null } : [])) as never));
+    await user.click(screen.getByRole("tab", { name: "Legal holds" }));
     await user.click(screen.getByRole("tab", { name: "Audit log" }));
     api.POST.mockImplementationOnce(() => reply({ intact: false, checked: 41, brokenAtId: 42, unsealed: 0, lastSealedId: 41 }) as never);
 
@@ -75,25 +76,14 @@ describe("admin", () => {
     expect(screen.getByText("Administrators only")).toBeInTheDocument();
   });
 
-  test("workspaces list shows retention and saves a new period", async () => {
+  test("with channels off there is no workspace tab and holds cover people and chats", async () => {
     const user = userEvent.setup();
-    const workspace = {
-      id: "w1", name: "Treasury", description: null, createdAt: "2026-11-01T00:00:00Z", memberCount: 3, channelCount: 2, retentionDays: null,
-    };
-    const { api } = renderMode(<AdminView />, { isAdmin: true });
-    expect(await screen.findByText("No workspaces yet.")).toBeInTheDocument();
-    api.GET.mockImplementation(((url: string) => reply(url === "/api/v1/admin/workspaces" ? [workspace] : [])) as never);
-    api.PUT.mockImplementation(() => reply({ ...workspace, retentionDays: 90 }) as never);
-    await user.click(screen.getByRole("tab", { name: "Legal holds" }));
-    await user.click(screen.getByRole("tab", { name: "Workspaces" }));
+    renderMode(<AdminView />, { isAdmin: true }, (api) =>
+      api.GET.mockImplementation(((url: string) => reply(url === "/api/v1/admin/audit" ? { items: [], nextBefore: null } : [])) as never));
 
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(
-      ["Workspaces", "Audit log", "Legal holds", "Exports", "Webhooks", "Data loss"]);
-    const input = await screen.findByLabelText("Days to keep messages in Treasury");
-    expect(input).toHaveAttribute("placeholder", "Forever");
-    await user.type(input, "90");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(api.PUT).toHaveBeenCalledWith("/api/v1/admin/workspaces/{workspaceId}/retention",
-      { params: { path: { workspaceId: "w1" } }, body: { keepDays: 90 } }));
+      ["Audit log", "Legal holds", "Exports", "Webhooks", "Data loss"]);
+    await user.click(screen.getByRole("tab", { name: "Legal holds" }));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Person", "Chat"]);
   });
 });

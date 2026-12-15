@@ -5,14 +5,16 @@ import {
   type WebhookSecret,
 } from "../api/client";
 import { useController, useMode } from "../app/context";
+import { features } from "../app/features";
 import { Button, Dialog, DialogActions, EmptyState, TextField } from "../components/ui";
 import { formatFull } from "../lib/format";
 import styles from "./admin.module.css";
 
 type Tab = "workspaces" | "audit" | "holds" | "dlp" | "webhooks" | "exports";
 
+// Workspaces exist only for channels; retention is per workspace and chats are kept forever (D46).
 const tabs: { id: Tab; label: string }[] = [
-  { id: "workspaces", label: "Workspaces" },
+  ...(features.channels ? [{ id: "workspaces" as const, label: "Workspaces" }] : []),
   { id: "audit", label: "Audit log" },
   { id: "holds", label: "Legal holds" },
   { id: "exports", label: "Exports" },
@@ -23,7 +25,7 @@ const tabs: { id: Tab; label: string }[] = [
 /** Governance for Mode administrators (host admin role). Accounts themselves are managed in the host application. */
 export function AdminView() {
   const isAdmin = useMode((s) => s.isAdmin);
-  const [tab, setTab] = useState<Tab>("workspaces");
+  const [tab, setTab] = useState<Tab>(tabs[0].id);
   if (!isAdmin) return <EmptyState icon={<Shield />} title="Administrators only">Ask a Mode administrator for help.</EmptyState>;
 
   return (
@@ -232,11 +234,12 @@ function DateField({ label, value, onChange }: { label: string; value: string; o
 
 // ---- Legal holds -----------------------------------------------------------------------------------
 
-const holdTargets: { value: HoldTarget; label: string; hint: string }[] = [
+const allHoldTargets: { value: HoldTarget; label: string; hint: string }[] = [
   { value: "User", label: "Person", hint: "Their user id from the host application." },
   { value: "Conversation", label: "Chat", hint: "The chat id (from a message link)." },
   { value: "Channel", label: "Channel", hint: "The channel id." },
 ];
+const holdTargets = allHoldTargets.filter((t) => features.channels || t.value !== "Channel");
 
 function HoldsTab() {
   const controller = useController();

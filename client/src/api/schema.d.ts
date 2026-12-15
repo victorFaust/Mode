@@ -6564,6 +6564,7 @@ export interface components {
             contentType: string;
             scanStatus: components["schemas"]["ScanStatus"];
             previewStatus: components["schemas"]["PreviewStatus"];
+            hasPreview: boolean;
         };
         AuditEntryDto: {
             /** Format: int64 */
@@ -6634,6 +6635,7 @@ export interface components {
             createdAt: string;
             isPinned: boolean;
             isHidden: boolean;
+            createdByUserId: string;
         };
         ConversationSettingsRequest: {
             isPinned?: boolean | null;

@@ -1,4 +1,4 @@
-import { Download, FileText, Image as ImageIcon, Loader2, ShieldAlert } from "lucide-react";
+import { Download, Eye, FileText, Image as ImageIcon, Loader2, ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Attachment } from "../api/client";
 import { useController } from "../app/context";
@@ -18,7 +18,7 @@ export function scanLabel(status: Attachment["scanStatus"]): string | null {
   }
 }
 
-export function AttachmentCard({ attachment }: { attachment: Pick<Attachment, "fileId" | "name" | "sizeBytes" | "contentType" | "scanStatus" | "previewStatus"> }) {
+export function AttachmentCard({ attachment }: { attachment: Pick<Attachment, "fileId" | "name" | "sizeBytes" | "contentType" | "scanStatus" | "previewStatus" | "hasPreview"> }) {
   const controller = useController();
   const [thumbnail, setThumbnail] = useState<string | null>(null);
   const clean = attachment.scanStatus === "Clean";
@@ -39,7 +39,20 @@ export function AttachmentCard({ attachment }: { attachment: Pick<Attachment, "f
     }
   };
 
+  const preview = async () => {
+    // Opened before the request so popup blockers treat it as a direct result of the click.
+    const tab = window.open("about:blank", "_blank");
+    try {
+      const url = await controller.fileLink(attachment.fileId, "preview");
+      if (tab) tab.location.href = url; else window.location.assign(url);
+    } catch (e) {
+      tab?.close();
+      controller.toastError(e instanceof Error ? e.message : "Preview failed.");
+    }
+  };
+
   const status = scanLabel(attachment.scanStatus);
+  const canPreview = clean && attachment.previewStatus === "Ready" && attachment.hasPreview === true;
   return (
     <div className={styles.attachment}>
       <span className={styles.attachmentIcon}>
@@ -54,6 +67,11 @@ export function AttachmentCard({ attachment }: { attachment: Pick<Attachment, "f
           {status ?? formatBytes(attachment.sizeBytes)}
         </span>
       </span>
+      {canPreview && (
+        <IconButton label={`Preview ${attachment.name}`} size="small" onClick={() => void preview()}>
+          <Eye size={16} aria-hidden />
+        </IconButton>
+      )}
       <IconButton label={`Download ${attachment.name}`} size="small" disabled={!clean} onClick={() => void download()}>
         <Download size={16} aria-hidden />
       </IconButton>

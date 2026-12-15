@@ -6,6 +6,8 @@
   <ItemGroup>
     <!-- Transitive via Microsoft.Data.SqlClient 7.1.1; 9.0.18 has GHSA-846f-f764-76mx. -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.14" />
+    <!-- Transitive via Microsoft.IdentityModel.Tokens and Microsoft.Data.SqlClient; 10.0.2 has GHSA-jhxf-6qff-p2jg. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.14" />

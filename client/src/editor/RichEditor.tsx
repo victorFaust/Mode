@@ -1,6 +1,8 @@
 import { $createCodeNode, $isCodeNode } from "@lexical/code";
 import { $isLinkNode, TOGGLE_LINK_COMMAND } from "@lexical/link";
-import { INSERT_ORDERED_LIST_COMMAND, INSERT_UNORDERED_LIST_COMMAND, ListNode, REMOVE_LIST_COMMAND } from "@lexical/list";
+import {
+  $isListItemNode, INSERT_ORDERED_LIST_COMMAND, INSERT_UNORDERED_LIST_COMMAND, ListNode, REMOVE_LIST_COMMAND,
+} from "@lexical/list";
 import { ClearEditorPlugin } from "@lexical/react/LexicalClearEditorPlugin";
 import { LexicalComposer, type InitialConfigType } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
@@ -11,12 +13,13 @@ import { LinkPlugin } from "@lexical/react/LexicalLinkPlugin";
 import { ListPlugin } from "@lexical/react/LexicalListPlugin";
 import { MarkdownShortcutPlugin } from "@lexical/react/LexicalMarkdownShortcutPlugin";
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
-import { $createQuoteNode, $isQuoteNode } from "@lexical/rich-text";
+import { $createQuoteNode, $isQuoteNode, type QuoteNode } from "@lexical/rich-text";
 import { $setBlocksType } from "@lexical/selection";
-import { $getNearestNodeOfType, mergeRegister } from "@lexical/utils";
+import { $findMatchingParent, $getNearestNodeOfType, mergeRegister } from "@lexical/utils";
 import * as Popover from "@radix-ui/react-popover";
 import {
-  $createParagraphNode, $createTextNode, $getRoot, $getSelection, $isRangeSelection, $isTextNode, CLEAR_EDITOR_COMMAND,
+  $createParagraphNode, $createTextNode, $getRoot, $getSelection, $isLineBreakNode, $isParagraphNode, $isRangeSelection, $isTextNode,
+  CLEAR_EDITOR_COMMAND, type RangeSelection,
   COMMAND_PRIORITY_CRITICAL, COMMAND_PRIORITY_HIGH, FORMAT_TEXT_COMMAND, KEY_ARROW_DOWN_COMMAND, KEY_ARROW_UP_COMMAND,
   KEY_DOWN_COMMAND, KEY_ENTER_COMMAND, KEY_ESCAPE_COMMAND, KEY_TAB_COMMAND, PASTE_COMMAND, type LexicalEditor, type TextFormatType,
 } from "lexical";
@@ -162,6 +165,25 @@ function ChangePlugin({ onChange, transformers }: { onChange?: RichEditorProps["
   return null;
 }
 
+/** Enter in a quote adds a line; Enter on an empty last line (or in an empty quote) leaves the quote. */
+function $quoteEnter(selection: RangeSelection, quote: QuoteNode) {
+  const last = quote.getLastChild();
+  const { anchor } = selection;
+  const atEnd = selection.isCollapsed() && (anchor.type === "element"
+    ? anchor.getNode().is(quote) && anchor.offset === quote.getChildrenSize()
+    : anchor.getNode().is(quote.getLastDescendant()) && anchor.offset === anchor.getNode().getTextContentSize());
+  const lineEmpty = quote.getTextContentSize() === 0 || (atEnd && $isLineBreakNode(last));
+  if (!lineEmpty) {
+    selection.insertLineBreak();
+    return;
+  }
+  if ($isLineBreakNode(last)) last.remove();
+  const paragraph = $createParagraphNode();
+  if (quote.getTextContentSize() === 0) quote.replace(paragraph);
+  else quote.insertAfter(paragraph);
+  paragraph.select();
+}
+
 function KeysPlugin({ onSubmit, onEscape, onArrowUpWhenEmpty, onFiles, transformers }: RichEditorProps & {
   transformers: ReturnType<typeof messageTransformers>;
 }) {
@@ -169,10 +191,29 @@ function KeysPlugin({ onSubmit, onEscape, onArrowUpWhenEmpty, onFiles, transform
 
   useEffect(() => mergeRegister(
     editor.registerCommand(KEY_ENTER_COMMAND, (event) => {
-      if (!event || event.shiftKey || event.isComposing) return false;
+      if (!event || event.isComposing) return false;
       const selection = $getSelection();
-      // Inside a code block Enter adds a line, as in Teams.
-      if ($isRangeSelection(selection) && $isCodeNode(selection.anchor.getNode().getTopLevelElement())) return false;
+      if (event.shiftKey) {
+        // In a plain line Shift+Enter starts a new paragraph, so "- ", "> ", "``` " and the block buttons work on the
+        // new line. It is stored as one newline, the same as a line break (D49). Elsewhere it stays a line break.
+        if (!$isRangeSelection(selection) || !$isParagraphNode(selection.anchor.getNode().getTopLevelElement())) return false;
+        event.preventDefault();
+        selection.insertParagraph();
+        return true;
+      }
+      if ($isRangeSelection(selection)) {
+        const anchor = selection.anchor.getNode();
+        const top = anchor.getTopLevelElement();
+        // Inside a code block Enter adds a line, as in Teams.
+        if ($isCodeNode(top)) return false;
+        // Inside a list Lexical adds the next item, and an empty item ends the list.
+        if ($findMatchingParent(anchor, $isListItemNode)) return false;
+        if ($isQuoteNode(top)) {
+          event.preventDefault();
+          $quoteEnter(selection, top);
+          return true;
+        }
+      }
       event.preventDefault();
       onSubmit($exportMessage(transformers));
       return true;

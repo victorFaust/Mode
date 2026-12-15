@@ -1,10 +1,10 @@
-import { FileText, UserPlus, Users, X } from "lucide-react";
+import { FileText, LogOut, UserMinus, UserPlus, Users, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ok, type FileDto, type RoomRef } from "../api/client";
+import { ok, type FileDto, type RoomRef, type User } from "../api/client";
 import { useController, useMode } from "../app/context";
-import { AddMemberDialog } from "../components/RoomDialogs";
+import { AddMemberDialog, AddPeopleDialog } from "../components/RoomDialogs";
 import { MessageSkeleton } from "../components/ShellSkeleton";
-import { Avatar, Button, EmptyState, IconButton, presenceLabel } from "../components/ui";
+import { Avatar, Button, Dialog, DialogActions, EmptyState, IconButton, presenceLabel } from "../components/ui";
 import { buildRows } from "../lib/rows";
 import type { SidePane } from "../store/store";
 import { AttachmentCard } from "./AttachmentCard";
@@ -87,7 +87,7 @@ function FilesPane({ room }: { room: RoomRef }) {
           <li key={f.id}>
             <AttachmentCard attachment={{
               fileId: f.id, name: f.name, sizeBytes: f.current.sizeBytes, contentType: f.current.contentType,
-              scanStatus: f.current.scanStatus, previewStatus: f.current.previewStatus,
+              scanStatus: f.current.scanStatus, previewStatus: f.current.previewStatus, hasPreview: f.current.hasPreview,
             }} />
           </li>
         ))}
@@ -101,15 +101,22 @@ function MembersPane({ room }: { room: RoomRef }) {
   const info = useRoomInfo(room);
   const { members, roles, reload } = useRoomMembers(room);
   const presence = useMode((s) => s.presence);
+  const meId = useMode((s) => s.me?.id);
+  const conversation = useMode((s) => (room.type === "Conversation" ? s.conversations.find((c) => c.id === room.id) : undefined));
   const [adding, setAdding] = useState(false);
+  const [confirm, setConfirm] = useState<{ kind: "leave" } | { kind: "remove"; user: User } | null>(null);
   const sorted = useMemo(() => [...members].sort((a, b) => a.displayName.localeCompare(b.displayName)), [members]);
-  const canAdd = room.type === "Channel" ? info.canManage : !info.direct;
+  const isGroup = conversation?.type === "Group";
+  const canAdd = room.type === "Channel" ? info.canManage : conversation !== undefined;
+  const canRemove = isGroup && conversation.createdByUserId === meId;
+  const run = (action: () => Promise<void>) => void action().then(() => setConfirm(null), (e: Error) => controller.toastError(e.message));
 
   return (
     <div className={styles.sideBody}>
-      {canAdd && (
-        <div style={{ padding: "12px 20px" }}>
-          <Button onClick={() => setAdding(true)}><UserPlus size={16} aria-hidden /> Add people</Button>
+      {(canAdd || isGroup) && (
+        <div style={{ padding: "12px 20px", display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {canAdd && <Button onClick={() => setAdding(true)}><UserPlus size={16} aria-hidden /> Add people</Button>}
+          {isGroup && <Button variant="ghost" onClick={() => setConfirm({ kind: "leave" })}><LogOut size={16} aria-hidden /> Leave chat</Button>}
         </div>
       )}
       {sorted.length === 0 ? <EmptyState icon={<Users />} title="No members to show" /> : (
@@ -120,21 +127,41 @@ function MembersPane({ room }: { room: RoomRef }) {
               <li key={m.id} className={styles.member}>
                 <Avatar id={m.id} name={m.displayName} avatarUrl={m.avatarUrl} size={32} status={status?.status ?? "Offline"} />
                 <span className={styles.memberName}>
-                  <span>{m.displayName}</span>
+                  <span>{m.displayName}{m.id === meId ? " (you)" : ""}</span>
                   <span className={styles.memberRole}>
-                    {[roles[m.id], status ? presenceLabel(status.status) : null, status?.message].filter(Boolean).join(" · ")}
+                    {[roles[m.id], conversation?.createdByUserId === m.id && isGroup ? "Started the group" : null,
+                      status ? presenceLabel(status.status) : null, status?.message].filter(Boolean).join(" · ")}
                   </span>
                 </span>
+                {canRemove && m.id !== meId && (
+                  <IconButton label={`Remove ${m.displayName} from the chat`} size="small" onClick={() => setConfirm({ kind: "remove", user: m })}>
+                    <UserMinus size={16} aria-hidden />
+                  </IconButton>
+                )}
               </li>
             );
           })}
         </ul>
       )}
-      <AddMemberDialog room={room} existing={members.map((m) => m.id)} open={adding} onOpenChange={setAdding}
-        onAdded={() => {
-          reload();
-          if (room.type === "Conversation") void controller.bootstrapConversations();
-        }} />
+      {room.type === "Channel" ? (
+        <AddMemberDialog room={room} existing={members.map((m) => m.id)} open={adding} onOpenChange={setAdding} onAdded={reload} />
+      ) : conversation && (
+        <AddPeopleDialog conversation={conversation} open={adding} onOpenChange={setAdding} />
+      )}
+      <Dialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}
+        title={confirm?.kind === "leave" ? "Leave this chat?" : `Remove ${confirm?.kind === "remove" ? confirm.user.displayName : ""}?`}
+        description={confirm?.kind === "leave"
+          ? "You won't see new messages. Someone in the chat can add you back."
+          : "They won't see new messages. You can add them back later."}>
+        <DialogActions>
+          <Button variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button>
+          <Button variant="danger" onClick={() => conversation && confirm && run(() => confirm.kind === "leave"
+            ? controller.leaveConversation(conversation.id)
+            : controller.removeFromConversation(conversation.id, confirm.user.id))}>
+            {confirm?.kind === "leave" ? "Leave" : "Remove"}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </div>
   );
 }

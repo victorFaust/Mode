@@ -9,10 +9,11 @@ import { ada, bola, chidi, message, renderMode, reply } from "../test/harness";
 import { ChatsList } from "./ChatsList";
 import { MessageItem } from "./MessageItem";
 import { RoomPane } from "./RoomPane";
+import { SidePanel } from "./SidePanel";
 
 const chat = (id: string, others: typeof bola[], extra: Partial<Conversation> = {}): Conversation => ({
   id, type: others.length > 1 ? "Group" : "Direct", name: null, members: [ada, ...others], lastSequence: 0,
-  createdAt: "2026-11-01T00:00:00Z", isPinned: false, isHidden: false, ...extra,
+  createdAt: "2026-11-01T00:00:00Z", isPinned: false, isHidden: false, createdByUserId: ada.id, ...extra,
 });
 
 describe("chat list", () => {
@@ -116,6 +117,59 @@ describe("messages", () => {
       params: { path: { messageId: "m1" } },
       body: expect.objectContaining({ to: { type: "Conversation", id: "k2" }, bodyMarkdown: "For your review" }),
     })));
+  });
+});
+
+describe("group chats", () => {
+  const group = { type: "Conversation" as const, id: "g1" };
+
+  test("membership changes show as a plain line with no message actions", () => {
+    const event = message({
+      id: "e1", sequence: 3, room: group, isBot: true, author: { id: "system:chat", displayName: "Mode", isActive: true },
+      bodyMarkdown: "**Ada Okafor** added **Chidi Nwosu**",
+    });
+    renderMode(<MessageItem message={event} grouped={false} canPost canManage={false} />);
+
+    expect(screen.getByRole("article")).toHaveTextContent("Ada Okafor added Chidi Nwosu");
+    expect(screen.queryByRole("toolbar")).not.toBeInTheDocument();
+    expect(screen.queryByText("Bot")).not.toBeInTheDocument();
+  });
+
+  test("the person who started a group can remove others; everyone can leave", async () => {
+    const user = userEvent.setup();
+    const { api, store } = renderMode(<SidePanel room={group} side={{ kind: "members" }} />,
+      { conversations: [chat("g1", [bola, chidi])], room: group });
+    api.DELETE.mockImplementation(() => reply(null, 204) as never);
+
+    expect(screen.getByRole("button", { name: "Remove Bola Adeyemi from the chat" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Remove Ada Okafor/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Ada Okafor (you)")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Leave chat" }));
+    await user.click(within(screen.getByRole("dialog", { name: "Leave this chat?" })).getByRole("button", { name: "Leave" }));
+
+    await waitFor(() => expect(store.getState().conversations).toHaveLength(0));
+    expect(api.DELETE).toHaveBeenCalledWith("/api/v1/conversations/{conversationId}/members/{userId}",
+      { params: { path: { conversationId: "g1", userId: ada.id } } });
+  });
+
+  test("other members see no remove buttons", () => {
+    renderMode(<SidePanel room={group} side={{ kind: "members" }} />,
+      { conversations: [chat("g1", [bola, chidi], { createdByUserId: bola.id })], room: group });
+    expect(screen.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Leave chat" })).toBeInTheDocument();
+  });
+
+  test("adding people to a direct chat starts a new group with both of you", async () => {
+    const user = userEvent.setup();
+    const direct = { type: "Conversation" as const, id: "d1" };
+    renderMode(<SidePanel room={direct} side={{ kind: "members" }} />, { conversations: [chat("d1", [bola])], room: direct });
+
+    expect(screen.queryByRole("button", { name: "Leave chat" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add people" }));
+    const dialog = screen.getByRole("dialog", { name: "Add people" });
+    expect(dialog).toHaveTextContent("This starts a new group chat with Bola Adeyemi. This chat stays as it is.");
+    expect(within(dialog).getByRole("button", { name: "Start group" })).toBeDisabled();
   });
 });
 

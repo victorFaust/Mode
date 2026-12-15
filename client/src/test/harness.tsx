@@ -50,8 +50,9 @@ export function message(overrides: Partial<Message> & { id: string; sequence: nu
   };
 }
 
-export function renderMode(ui: ReactElement, state: Partial<ModeState> = {}) {
+export function renderMode(ui: ReactElement, state: Partial<ModeState> = {}, setup?: (api: ReturnType<typeof fakeApi>) => void) {
   const api = fakeApi();
+  setup?.(api);
   const store = createModeStore({ me: ada, bootstrapped: true, users: { [ada.id]: ada, [bola.id]: bola }, ...state });
   const controller = new ModeController(api as unknown as Api, store, async () => "token");
   const portal = document.createElement("div");
