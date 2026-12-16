@@ -1,7 +1,6 @@
 # Mode
 
-Mode is a lightweight, self-hosted chat for UBA, in the spirit of Microsoft Teams chat. It is embedded in the bank's existing web application (the host): the host signs people in, and Mode handles conversations, documents and their governance.
-
+Mode is a lightweight, self-hosted chat a replica of Microsoft Teams chat. 
 ## What it does
 
 - **Chats:** one-to-one chats and group chats (up to 250 people). Name or rename a group, add and remove people, leave; changes appear in the chat as "Ada added Bola" lines. Adding someone to a one-to-one chat starts a new group.
